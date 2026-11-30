@@ -8637,7 +8637,7 @@ const BK='rv-bear:'+(DATA.id||'rv');let BEAR=180;try{const b=localStorage.getIte
 const ROT=!!(L.Map.prototype.setBearing);
 const map=L.map('map',Object.assign({zoomControl:false,attributionControl:WEB,maxZoom:22,zoomSnap:0.25,tap:false},ROT?{rotate:true,bearing:BEAR,touchRotate:false,rotateControl:false,shiftKeyRotate:false,compassBearing:false}:{}));
 const llb=L.latLngBounds([BOUNDS.S,BOUNDS.W],[BOUNDS.N,BOUNDS.E]);
-map.setView(L.latLngBounds(m2ll(DATA.view[0]),m2ll(DATA.view[1])).getCenter(),17);map.fitBounds(L.latLngBounds(m2ll(DATA.view[0]),m2ll(DATA.view[1])));
+map.setView(L.latLngBounds(m2ll(DATA.view[0]),m2ll(DATA.view[1])).getCenter(),17);map.fitBounds(L.latLngBounds(m2ll(DATA.view[0]),m2ll(DATA.view[1])));const FZ=map.getZoom();
 const rotPane=ROT?map._rotatePane:undefined;
 map.createPane('plan',rotPane).style.zIndex=250;map.createPane('curvas',rotPane).style.zIndex=300;
 map.getPane('plan').style.pointerEvents='none';map.getPane('curvas').style.pointerEvents='none';
@@ -8714,7 +8714,7 @@ let RW=[];const mpp=()=>156543.03392*Math.cos(map.getCenter().lat*Math.PI/180)/M
 function sizeRoads(){const m=mpp();RW.forEach(l=>l.setStyle({weight:Math.max(l._rw[2],l._rw[0]/m+l._rw[1])}));}
 map.on('zoomend',sizeRoads);
 const sizeLabels=()=>{const z=map.getZoom(),fs=Math.max(13,Math.min(30,14+(z-17)*4.5)),c=map.getContainer();c.style.setProperty('--lotfs',fs.toFixed(1)+'px');
-  let zf=16;try{zf=map.getBoundsZoom(L.latLngBounds(m2ll(DATA.view[0]),m2ll(DATA.view[1])));}catch(e){}c.classList.toggle('nolab',z<zf+0.75);};map.on('zoomend',sizeLabels);map.whenReady(sizeLabels);
+  c.classList.toggle('nolab',z<FZ+0.9);};map.on('zoomend',sizeLabels);map.whenReady(sizeLabels);
 function drawAll(){drawFeats();drawLots();drawAxes();drawPhotos();applyLayers();}
 function redraw(){recalc();drawAll();render();}
 const fMeas=f=>f.g==='a'?fmt(area(f.r))+' m²':f.g==='l'?fmt(lineLen(f.r))+' m':'';
