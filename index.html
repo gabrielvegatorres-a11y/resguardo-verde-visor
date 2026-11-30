@@ -108,6 +108,7 @@ svg text{font-family:var(--font-b);font-size:10px;fill:var(--muted)}
 .vx{width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--edit);box-shadow:0 0 0 1px rgba(0,0,0,.4)}
 .vx.sel{background:var(--edit)}
 .mx{width:12px;height:12px;border-radius:50%;background:rgba(255,255,255,.75);border:2px dashed #333}
+.nolab .lotlab,.nolab .poilab,.nolab .roadlab{display:none}
 .lotlab{display:inline-block;transform:translate(-50%,-50%);font:700 var(--lotfs,15px)/1 var(--font-b);color:#0d1f17;background:rgba(255,255,255,.62);border-radius:5px;padding:1px 4px;box-shadow:0 0 0 1px rgba(13,31,23,.18);white-space:nowrap;pointer-events:none}
 .poilab{font:600 11px var(--font-b);color:#fff;background:rgba(16,32,26,.78);padding:1px 6px;border-radius:4px;white-space:nowrap}
 .roadlab{font:700 11px var(--font-b);color:#201a00;background:#ffd21f;padding:1px 6px;border-radius:4px;white-space:nowrap;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
@@ -8636,7 +8637,7 @@ const BK='rv-bear:'+(DATA.id||'rv');let BEAR=180;try{const b=localStorage.getIte
 const ROT=!!(L.Map.prototype.setBearing);
 const map=L.map('map',Object.assign({zoomControl:false,attributionControl:WEB,maxZoom:22,zoomSnap:0.25,tap:false},ROT?{rotate:true,bearing:BEAR,touchRotate:false,rotateControl:false,shiftKeyRotate:false,compassBearing:false}:{}));
 const llb=L.latLngBounds([BOUNDS.S,BOUNDS.W],[BOUNDS.N,BOUNDS.E]);
-map.setView(L.latLngBounds(m2ll(DATA.view[0]),m2ll(DATA.view[1])).getCenter(),17);map.fitBounds(L.latLngBounds(m2ll(DATA.view[0]),m2ll(DATA.view[1])));
+map.setView(L.latLngBounds(m2ll(DATA.view[0]),m2ll(DATA.view[1])).getCenter(),17);map.fitBounds(L.latLngBounds(m2ll(DATA.view[0]),m2ll(DATA.view[1])));const FZ=map.getZoom();
 const rotPane=ROT?map._rotatePane:undefined;
 map.createPane('plan',rotPane).style.zIndex=250;map.createPane('curvas',rotPane).style.zIndex=300;
 map.getPane('plan').style.pointerEvents='none';map.getPane('curvas').style.pointerEvents='none';
@@ -8712,7 +8713,8 @@ function drawAxes(){gAxes.clearLayers();RW=[];S.axes.forEach((ax,i)=>{if(ax.p.le
 let RW=[];const mpp=()=>156543.03392*Math.cos(map.getCenter().lat*Math.PI/180)/Math.pow(2,map.getZoom());
 function sizeRoads(){const m=mpp();RW.forEach(l=>l.setStyle({weight:Math.max(l._rw[2],l._rw[0]/m+l._rw[1])}));}
 map.on('zoomend',sizeRoads);
-const sizeLabels=()=>{const z=map.getZoom(),fs=Math.max(13,Math.min(30,14+(z-17)*4.5));map.getContainer().style.setProperty('--lotfs',fs.toFixed(1)+'px');};map.on('zoomend',sizeLabels);map.whenReady(sizeLabels);
+const sizeLabels=()=>{const z=map.getZoom(),fs=Math.max(13,Math.min(30,14+(z-17)*4.5)),c=map.getContainer();c.style.setProperty('--lotfs',fs.toFixed(1)+'px');
+  c.classList.toggle('nolab',z<FZ+0.9);};map.on('zoomend',sizeLabels);map.whenReady(sizeLabels);
 function drawAll(){drawFeats();drawLots();drawAxes();drawPhotos();applyLayers();}
 function redraw(){recalc();drawAll();render();}
 const fMeas=f=>f.g==='a'?fmt(area(f.r))+' m²':f.g==='l'?fmt(lineLen(f.r))+' m':'';
