@@ -8737,7 +8737,7 @@ function describe(p,src,acc){
   const fName=f=>CAT[f.c].n+' · '+f.n;
   if(inside>=0){const me=S.lots[inside],o=near.find(n=>n.i!==inside&&n.d<tol+2),dme=near.find(n=>n.i===inside).d;
     if(o&&dme<tol){t='Lindero entre '+me.n+' y '+S.lots[o.i].n;}else{t='Lote '+me.n;t2.push('a '+fmt(dme)+' m del lindero');}
-    if(stShown())t2.push(ST[me.st]||'');if(ADMIN||S.showVal)t2.push(fmt(lotArea(me))+' m²');if(!ADMIN&&S.showVal&&S.pm>0&&me.st!=='r'&&me.st!=='s')t2.push('valor '+money(Math.round(lotArea(me))*S.pm));if(ft&&ft.g!=='a')t2.push('junto a '+ft.n);}
+    if(stShown())t2.push(ST[me.st]||'');if(ADMIN||S.showVal)t2.push(fmt(lotArea(me))+' m²');if(!ADMIN&&S.showVal&&me.val>0&&me.st==='d')t2.push('valor '+money(me.val));if(ft&&ft.g!=='a')t2.push('junto a '+ft.n);}
   else if(ft&&ft.g==='p'){t=fName(ft);t2.push('a '+fmt(dist(p,ft.r[0]))+' m');}
   else if(!ADMIN&&ax.d<=Math.max(5,tol)){t='Sobre la vía';if(near[0]&&near[0].d<15)t2.push('frente a '+S.lots[near[0].i].n);}
   else if(ADMIN&&ax.d<=Math.max(5,tol)){const pr=PROF[ax.i],sg=pr.seg.find(s=>ax.s>=s.a.s&&ax.s<=s.b.s);
@@ -8962,7 +8962,7 @@ const pub={busy:false,msg:'',
   payload(){const r2=P=>P.map(q=>[+(+q[0]).toFixed(2),+(+q[1]).toFixed(2)]);
     const cols={};S.feats.forEach(f=>{if(catPub(f.c))cols[f.c]=catCol(f.c);});
     const pv=!!S.showVal,pm=pv?Math.round(priceNow().p):0;
-    return JSON.stringify({v:2,showSt:!!S.showSt,showVal:pv&&pm>0,pm:pv&&pm>0?pm:undefined,lots:S.lots.filter(l=>l.r.length>2).map(l=>Object.assign({n:l.n,r:r2(l.r)},S.showSt?{st:l.st}:{},pv?{a:Math.round(lotArea(l))}:{})),axes:S.axes.filter(a=>a.p.length>1).map(a=>({n:a.n,p:r2(a.p)})),
+    return JSON.stringify({v:2,showSt:!!S.showSt,showVal:pv&&pm>0,lots:S.lots.filter(l=>l.r.length>2).map(l=>Object.assign({n:l.n,r:r2(l.r)},S.showSt?{st:l.st}:{},pv?{a:Math.round(lotArea(l))}:{},(pv&&pm>0&&l.st==='d')?{val:Math.round(lotArea(l))*pm}:{})),axes:S.axes.filter(a=>a.p.length>1).map(a=>({n:a.n,p:r2(a.p)})),
       feats:S.feats.filter(f=>catPub(f.c)&&f.r.length>=(f.g==='a'?3:f.g==='l'?2:1)).map(f=>({c:f.c,n:f.n,g:f.g,r:r2(f.r)})),cats:cols});},
   hash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return s.length+':'+h;},
   token(){try{return localStorage.getItem(TK)||'';}catch(e){return '';}},
@@ -8979,7 +8979,7 @@ const pub={busy:false,msg:'',
 /* visitors (and the owner's preview) load the published plan */
 if(WEB&&!ADMIN&&DATA.repo){fetch(DATA.repo.file+'?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(o=>{
   if(!o||!Array.isArray(o.lots)||!Array.isArray(o.axes))return;const ok=P=>Array.isArray(P)&&P.every(q=>Array.isArray(q)&&isFinite(q[0])&&isFinite(q[1]));
-  S.showSt=!!o.showSt;S.showVal=!!o.showVal&&o.pm>0;S.pm=+o.pm||0;S.lots=o.lots.filter(l=>ok(l.r)).map(l=>({n:String(l.n).slice(0,24),r:l.r,a:+area(l.r).toFixed(1),la:(S.showVal&&o.pm>0&&l.a>0)?Math.round(l.a):null,st:(S.showSt&&ST[l.st])?l.st:'d'}));
+  S.showSt=!!o.showSt;S.showVal=!!o.showVal;S.lots=o.lots.filter(l=>ok(l.r)).map(l=>({n:String(l.n).slice(0,24),r:l.r,a:+area(l.r).toFixed(1),la:(S.showVal&&l.a>0)?Math.round(l.a):null,val:(S.showVal&&l.val>0&&(!S.showSt||l.st==='d'))?+l.val:0,st:(S.showSt&&ST[l.st])?l.st:'d'}));
   S.axes=o.axes.filter(a=>ok(a.p)).map(a=>({n:String(a.n).slice(0,24),p:a.p}));
   if(Array.isArray(o.feats)){S.feats=o.feats.filter(f=>ok(f.r)&&f.r.length&&CAT[f.c]&&'alp'.includes(f.g)).map(f=>({c:f.c,n:String(f.n).slice(0,40),g:f.g,r:f.r}));
     S.cats={};Object.keys(o.cats||{}).forEach(k=>{if(CAT[k]&&/^#[0-9a-f]{6}$/i.test(o.cats[k]))S.cats[k]={col:o.cats[k]};});}
@@ -9106,7 +9106,7 @@ function mas(){const l=S.layers;const ck=(k,t)=>'<label class="chk"><input type=
   h+='<h2 class="sp">Capas del mapa</h2>'+(WEB?ck('sat','Imagen satelital'):'')+ck('img','Plano de loteo')+ck('lots','Lotes')+ck('status','Color según el estado del lote')+ck('axes','Vías')+ck('feats','Zonas y elementos del proyecto')+ck('curvas','Curvas de nivel')+
   '<label class="f" style="margin-top:8px;max-width:320px">Opacidad del plano de loteo<input id="ly_op" type="range" min="0.1" max="1" step="0.05" value="'+S.op+'"></label>';
   h+='<p class="note" style="margin-top:8px">Las curvas de nivel salen de los puntos topográficos del plano: cada 0,2 m con el mapa al máximo acercamiento, cada 0,5 m y 1 m en los pasos siguientes, y cada 5 m o más en la vista general. Las líneas gruesas llevan la cota. Solo aparecen donde hay puntos levantados y son más confiables cerca de las vías.</p>';
-  if(WEB)h+='<h2 class="sp">Compartir con visitantes</h2><p class="note">Quien abra este enlace ve el plano, la vía y su ubicación, sin edición. Usted decide si además ve el estado, el área y el valor de cada lote.</p><label class="chk"><input type="checkbox" id="showSt"'+(S.showSt?' checked':'')+'> Mostrar a los visitantes el estado de cada lote</label><label class="chk"><input type="checkbox" id="showVal"'+(S.showVal?' checked':'')+'> Mostrar a los visitantes el área y el valor del lote que toquen (precio de lista vigente; en lotes reservados o vendidos solo el área)</label><p class="note">Este cambio y sus ediciones les llegan cuando usted publica.</p><div class="row"><input class="inp" id="shareUrl" readonly style="flex:1 1 200px;width:auto" aria-label="Enlace para visitantes" value="'+esc(location.origin+location.pathname)+'"><button class="btn" id="bShare">Copiar enlace</button><button class="btn" id="bPrev">Ver como visitante</button></div>';
+  if(WEB)h+='<h2 class="sp">Compartir con visitantes</h2><p class="note">Quien abra este enlace ve el plano, la vía y su ubicación, sin edición. Usted decide si además ve el estado, el área y el valor de cada lote.</p><label class="chk"><input type="checkbox" id="showSt"'+(S.showSt?' checked':'')+'> Mostrar a los visitantes el estado de cada lote</label><label class="chk"><input type="checkbox" id="showVal"'+(S.showVal?' checked':'')+'> Mostrar a los visitantes el área y el valor del lote que toquen (precio de lista vigente; el valor solo aparece en lotes disponibles, nunca en reservados, separados o vendidos)</label><p class="note">Este cambio y sus ediciones les llegan cuando usted publica.</p><div class="row"><input class="inp" id="shareUrl" readonly style="flex:1 1 200px;width:auto" aria-label="Enlace para visitantes" value="'+esc(location.origin+location.pathname)+'"><button class="btn" id="bShare">Copiar enlace</button><button class="btn" id="bPrev">Ver como visitante</button></div>';
   if(WEB&&DATA.repo){const tk=pub.token(),d=S.pubAt?new Date(S.pubAt):null;
     h+='<h2 class="sp">Publicar mis cambios</h2><p class="note">Sube al plano de visitantes sus lotes, vías y los elementos de las categorías marcadas para visitantes, tal como están ahora. Nunca sube precios ni áreas; el estado de los lotes solo si usted lo activó arriba.</p>';
     if(!tk)h+='<div class="row"><input class="inp" id="pubTk" type="password" autocomplete="off" style="flex:1 1 200px;width:auto" placeholder="Llave de publicación de GitHub" aria-label="Llave de publicación de GitHub"><button class="btn" id="pubSave">Guardar llave</button></div>';
