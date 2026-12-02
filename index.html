@@ -811,6 +811,15 @@ svg.leaflet-image-layer.leaflet-interactive path {
         <button class="btn" id="bCoDone">Cerrar</button>
       </div>
     </div>
+    <div id="calbar" class="mbar gut" hidden>
+      <div class="row">
+        <span id="caMsg" style="flex:1 1 100%;font-size:13px">Calibrar GPS</span>
+        <button class="btn pri" id="bCaSave" hidden>Guardar corrección</button>
+        <button class="btn" id="bCaAgain" hidden>Repetir</button>
+        <button class="btn danger" id="bCaClear" hidden>Quitar corrección</button>
+        <button class="btn" id="bCaDone">Cerrar</button>
+      </div>
+    </div>
     <div id="fotoBox" class="gut" hidden>
       <img id="fotoImg" alt="Foto tomada en el proyecto">
       <div id="fotoMeta" class="note" style="margin:0"></div>
@@ -8553,7 +8562,7 @@ function load(o){if(!o||!Array.isArray(o.axes)||!Array.isArray(o.lots))return fa
   S=Object.assign(f,o);S.cfg=Object.assign(clone(DEF),o.cfg||{});S.layers=Object.assign(clone(LAY),o.layers||{});if(!WEB)S.layers.sat=false;
   if(!Array.isArray(o.feats)){S.feats=clone(DATA.feats0||[]);(o.zones||[]).forEach(z=>S.feats.push({c:'zona',n:z.n,g:'a',r:z.r}));(o.drains||[]).forEach(z=>S.feats.push({c:'escorrentia',n:z.n,g:'l',r:z.p}));}
   S.photos=Array.isArray(o.photos)?o.photos:[];S.zpts=Array.isArray(o.zpts)?o.zpts.filter(q=>q&&Array.isArray(q.p)&&isFinite(q.z)):[];if(!S.cfg.cun)S.cfg.cun={lados:0,p:0};if(!Array.isArray(S.cfg.items))S.cfg.items=clone(DEF.items);
-  delete S.zones;delete S.drains;S.cats=(o.cats&&typeof o.cats==='object')?o.cats:{};S.showSt=!!o.showSt;S.showVal=!!o.showVal;
+  delete S.zones;delete S.drains;S.cats=(o.cats&&typeof o.cats==='object')?o.cats:{};S.showSt=!!o.showSt;S.showVal=!!o.showVal;S.gcal=Array.isArray(o.gcal)?o.gcal.filter(q=>q&&Array.isArray(q.d)&&q.d.length===2&&q.d.every(isFinite)):[];
   S.prices=(o.prices&&o.prices.length)?o.prices:clone(DATA.prices);S.done=Array.isArray(o.done)?o.done:[];
   (DATA.patches||[]).forEach(p=>{if(S.done.includes(p.id))return;
     if(p.width&&S.cfg.width===p.width[0])S.cfg.width=p.width[1];
@@ -8678,7 +8687,7 @@ const curv=new Curvas({pane:'curvas',minZoom:15,maxZoom:22,maxNativeZoom:21,upda
 let cmpBtn=null,lgBox=null;
 const Cmp=L.Control.extend({options:{position:'bottomright'},onAdd(){const box=L.DomUtil.create('div','mapcol');L.DomEvent.disableClickPropagation(box);
   const mk=(txt,fn,lbl)=>{const b=L.DomUtil.create('button','mapbtn',box);b.type='button';b.textContent=txt;if(lbl)b.setAttribute('aria-label',lbl);b.onclick=fn;return b;};
-  if(ADMIN){mk('Cota',()=>cota.toggle(!cota.on),'Registrar la cota real de un punto');}
+  if(ADMIN){mk('Cota',()=>cota.toggle(!cota.on),'Registrar la cota real de un punto');mk('GPS',()=>cal.toggle(!cal.on),'Revisar y calibrar el GPS');}
   if(ROT){cmpBtn=mk('',()=>setBear(BEAR===180?0:180));updCmp();}return box;}});
 function updCmp(){if(!cmpBtn)return;cmpBtn.textContent=BEAR===180?'Sur arriba':'Norte arriba';cmpBtn.setAttribute('aria-label','Girar el mapa. Ahora está con el '+(BEAR===180?'sur':'norte')+' arriba');}
 function setBear(v){BEAR=v;try{localStorage.setItem(BK,String(v));}catch(e){}map.setBearing(v);updCmp();curv.redraw();}
@@ -8765,20 +8774,30 @@ function showPos(p,src,acc){if(src==='tap')lastTap=p;gPos.clearLayers();const ll
   if(src==='gps'&&acc)gPos.addLayer(L.circle(ll,{radius:acc,color:css('--me'),weight:1,fillOpacity:0.12,interactive:false}));
   gPos.addLayer(L.marker(ll,{interactive:false,icon:L.divIcon({className:'',html:'<div class="'+(src==='gps'?'me':'q')+'"></div>',iconSize:[0,0],iconAnchor:[11,11]})}));
   if(!tr.on&&!edit.on&&!ruler.on&&!cota.on)describe(p,src,acc);}
-map.on('click',e=>{if(cota.on){cota.set(ll2m(e.latlng.lat,e.latlng.lng));return;}if(ruler.on){ruler.add(ll2m(e.latlng.lat,e.latlng.lng));return;}if(edit.on){edit.mapClick(e);return;}if(tr.on||gps.on)return;showPos(ll2m(e.latlng.lat,e.latlng.lng),'tap');});
+map.on('click',e=>{if(cal.on){cal.tap(ll2m(e.latlng.lat,e.latlng.lng));return;}if(cota.on){cota.set(ll2m(e.latlng.lat,e.latlng.lng));return;}if(ruler.on){ruler.add(ll2m(e.latlng.lat,e.latlng.lng));return;}if(edit.on){edit.mapClick(e);return;}if(tr.on||gps.on)return;showPos(ll2m(e.latlng.lat,e.latlng.lng),'tap');});
 
 /* ---------- GPS ---------- */
-const gps={on:false,id:null,last:null,first:true,follow:true,subs:[],bias:null,
+const gps={on:false,id:null,last:null,first:true,follow:true,subs:[],bias:null,buf:[],sm:null,good:0,
   start(){if(this.on)return true;if(!navigator.geolocation){this.fail();return false;}
     this.first=true;this.had=false;this.on=true;$('bGps').textContent='Detener';$('bGps').classList.add('on');$('where').textContent='Buscando señal GPS…';$('where2').textContent='Permita el acceso a la ubicación si el teléfono lo pregunta.';
     try{this.id=navigator.geolocation.watchPosition(g=>this.fix(g),e=>{if(e&&e.code!==1&&this.had){if(tr.on)tr.ui('Señal GPS perdida. Esperando…');return;}this.stop();this.fail(e);},{enableHighAccuracy:true,maximumAge:1000,timeout:30000});}catch(e){this.stop();this.fail();return false;}
     return true;},
-  stop(){if(this.id!==null){try{navigator.geolocation.clearWatch(this.id);}catch(e){}}this.id=null;this.on=false;this.last=null;$('bGps').textContent='Mi ubicación';$('bGps').classList.remove('on');edit.msg();if(ruler.on)ruler.ui();},
+  stop(){if(this.id!==null){try{navigator.geolocation.clearWatch(this.id);}catch(e){}}this.id=null;this.on=false;this.last=null;this.sm=null;this.buf=[];if(cal.on)cal.toggle(false);$('bGps').textContent='Mi ubicación';$('bGps').classList.remove('on');edit.msg();if(ruler.on)ruler.ui();},
   fail(e){$('where').textContent='No hay ubicación en vivo';
     $('where2').textContent=WEB?((e&&e.code===1)?'El permiso de ubicación está bloqueado. Actívelo para este sitio en los ajustes del navegador.':'No se pudo leer el GPS. Revise que la ubicación del teléfono esté encendida.'):'Esta vista no puede leer el GPS. Abra el visor en la página web propia o use el archivo de Google Earth.';
     if(tr.on)tr.abort();},
-  fix(g){const p=ll2m(g.coords.latitude,g.coords.longitude);this.last={p,acc:g.coords.accuracy,alt:(typeof g.coords.altitude==='number'&&isFinite(g.coords.altitude))?g.coords.altitude:null,t:g.timestamp||Date.now()};
-    this.had=true;showPos(p,'gps',g.coords.accuracy);
+  fix(g){const raw=ll2m(g.coords.latitude,g.coords.longitude),acc=g.coords.accuracy||99,now=g.timestamp||Date.now(),b=gpsBias(),p=[raw[0]+b[0],raw[1]+b[1]];
+    this.last={p,raw,acc,alt:(typeof g.coords.altitude==='number'&&isFinite(g.coords.altitude))?g.coords.altitude:null,t:now};
+    this.had=true;if(cal.on)cal.fix(raw,acc);
+    /* a reading much worse than a recent good one is shown as weak signal, not as a jump */
+    if(acc<=20)this.good=now;
+    if(acc>35&&this.good&&now-this.good<20000&&this.sm){$('where2').textContent='Señal GPS débil (±'+fmt(acc)+' m) · se mantiene la última posición buena';if(tr.on)tr.fix(this.last);if(cal.on)cal.ui();return;}
+    /* standing still: weighted average of the last seconds; walking: follow each reading */
+    const sp=g.coords.speed,keep=this.buf.filter(q=>now-q.t<5000);let m=this.sm;
+    if(!m||dist(m.p,p)>Math.max(5,acc)||(isFinite(sp)&&sp>0.8))this.buf=[];else this.buf=keep;
+    this.buf.push({p,acc,t:now});let w=0,x=0,y=0;this.buf.forEach(q=>{const k=1/Math.max(q.acc,2)**2;w+=k;x+=q.p[0]*k;y+=q.p[1]*k;});
+    m={p:[x/w,y/w],acc:Math.max(2,Math.min(acc,Math.sqrt(this.buf.length/w)))};this.sm=m;
+    showPos(m.p,'gps',m.acc);if(cal.on)cal.ui();
     if(this.first){this.first=false;if(inSite(p))map.setView(m2ll(p),19.5);}else if((tr.on||this.follow)&&inSite(p)&&!map.getBounds().pad(-0.2).contains(m2ll(p)))map.panTo(m2ll(p));
     if(tr.on)tr.fix(this.last);if(edit.on)edit.msg();if(ruler.on)ruler.ui();if(cota.on)cota.ui();}};
 $('bGps').onclick=()=>{if(gps.on){if(tr.on){$('where2').textContent='Termine el trazador antes de detener la ubicación.';return;}gps.stop();gPos.clearLayers();}else gps.start();};
@@ -8932,7 +8951,39 @@ const cota={on:false,p:null,
     if(!isFinite(z)||z<=0||z>6000){this.ui('Escriba la cota en metros, por ejemplo 1052,4.');return;}
     S.zpts.push({p:this.p,z:+z.toFixed(2),t:today()});S.edited=true;save();this.p=null;gCota.clearLayers();$('coZ').value='';applyZ();this.ui('Guardado. El terreno se ajustó alrededor de ese punto. Puede marcar otro.');}};
 $('bCoDone').onclick=()=>cota.toggle(false);$('bCoSave').onclick=()=>cota.save();
-$('bCoGps').onclick=()=>{if(!gps.last)return;if(gps.last.acc>15){cota.ui('La señal GPS está en ±'+fmt(gps.last.acc)+' m. Espere mejor precisión.');return;}cota.set(gps.last.p);};
+$('bCoGps').onclick=()=>{if(!gps.last)return;if(gps.last.acc>15){cota.ui('La señal GPS está en ±'+fmt(gps.last.acc)+' m. Espere mejor precisión.');return;}cota.set(gps.sm?gps.sm.p:gps.last.p);};
+
+/* ---------- GPS check and calibration: stand on a spot you recognise on the plan, tap it, the phone averages its readings for 30 s; the difference is the correction ---------- */
+function gpsBias(){if(!ADMIN)return Array.isArray(S.gb)?S.gb:[0,0];const c=(S.gcal||[]).slice(-6);if(!c.length)return [0,0];
+  return [c.reduce((s,q)=>s+q.d[0],0)/c.length,c.reduce((s,q)=>s+q.d[1],0)/c.length];}
+const rumbo=(dx,dy)=>{const a=(Math.atan2(dx,dy)*180/Math.PI+360)%360;return ['norte','nororiente','oriente','suroriente','sur','suroccidente','occidente','noroccidente'][Math.round(a/45)%8];};
+const cal={on:false,ref:null,pts:[],t0:0,res:null,timer:null,
+  toggle(v){if(v&&(tr.on||edit.on||ruler.on||cota.on)){$('where2').textContent='Cierre la herramienta abierta antes de calibrar el GPS.';return;}
+    this.on=v;this.ref=null;this.pts=[];this.res=null;clearInterval(this.timer);gCota.clearLayers();$('calbar').hidden=!v;
+    if(v){setCol(true);if(!gps.on)gps.start();}else setTimeout(()=>map.invalidateSize(),30);this.ui();},
+  tick(){clearInterval(this.timer);this.timer=setInterval(()=>{if(!this.on||this.res||!this.ref){clearInterval(this.timer);return;}if(Date.now()-this.t0>=30000)this.finish();else this.ui();},1000);},
+  tap(p){this.ref=[+p[0].toFixed(2),+p[1].toFixed(2)];this.pts=[];this.res=null;this.t0=Date.now();gCota.clearLayers();
+    gCota.addLayer(L.marker(m2ll(this.ref),{interactive:false,icon:L.divIcon({className:'',html:'<div class="q"></div>',iconSize:[0,0],iconAnchor:[10,10]})}));this.tick();this.ui();},
+  fix(raw,acc){if(!this.ref||this.res)return;if(acc<=15)this.pts.push({p:raw,acc});if(this.pts.length>=60)this.finish();},
+  finish(){clearInterval(this.timer);if(this.pts.length<8){this.t0=Date.now();this.pts=[];this.tick();this.ui('Muy pocas lecturas buenas (hacen falta 8 con precisión de 15 m o mejor). Siga quieto, vuelvo a medir…');return;}
+    const n=this.pts.length,mx=this.pts.reduce((s,q)=>s+q.p[0],0)/n,my=this.pts.reduce((s,q)=>s+q.p[1],0)/n;
+    const sd=Math.sqrt(this.pts.reduce((s,q)=>s+(q.p[0]-mx)**2+(q.p[1]-my)**2,0)/n),ac=this.pts.reduce((s,q)=>s+q.acc,0)/n;
+    this.res={d:[+(this.ref[0]-mx).toFixed(2),+(this.ref[1]-my).toFixed(2)],n,sd,acc:ac};this.ui();},
+  save(){if(!this.res)return;if(!Array.isArray(S.gcal))S.gcal=[];S.gcal.push({ref:this.ref,d:this.res.d,n:this.res.n,acc:+this.res.acc.toFixed(1),t:today()});S.edited=true;save();
+    this.ref=null;this.res=null;this.pts=[];gCota.clearLayers();gps.buf=[];gps.sm=null;this.ui('Corrección guardada y aplicada a su ubicación. Repítala en otro punto del lote para confirmarla, y publique para que los visitantes también la usen.');},
+  clear(){S.gcal=[];S.edited=true;save();gps.buf=[];gps.sm=null;this.ui('Corrección quitada. El GPS se muestra tal como lo da el teléfono.');},
+  ui(t){if(!this.on)return;const c=S.gcal||[],b=gpsBias(),bl=Math.hypot(b[0],b[1]);let m;
+    const now=c.length?' Corrección actual: '+fmt(bl,1)+' m al '+rumbo(b[0],b[1])+' ('+c.length+' punto'+(c.length>1?'s':'')+').':' Sin corrección guardada.';
+    if(!gps.last)m='Esperando señal GPS…'+now;
+    else if(!this.ref)m='Párese sobre un punto que reconozca en el plano (esquina de lote, mojón, borde de la vía) y tóquelo en el mapa. Señal ahora ±'+fmt(gps.last.acc)+' m.'+now;
+    else if(!this.res)m='Quieto en el punto… '+this.pts.length+' lecturas buenas · faltan '+Math.max(0,30-Math.round((Date.now()-this.t0)/1000))+' s · señal ±'+fmt(gps.last.acc)+' m';
+    else{const r=this.res,dl=Math.hypot(r.d[0],r.d[1]);
+      m='El GPS lo ubica a '+fmt(dl,1)+' m del punto real; habría que correrlo '+fmt(dl,1)+' m al '+rumbo(r.d[0],r.d[1])+'. '+r.n+' lecturas, dispersión ±'+fmt(r.sd,1)+' m.';
+      if(dl<Math.max(2,r.sd))m+=' Está dentro del error normal del teléfono: no hace falta corregir.';
+      else if(c.length){const o=c.reduce((s,q)=>s+Math.hypot(q.d[0]-r.d[0],q.d[1]-r.d[1]),0)/c.length;m+=o<4?' Coincide con las mediciones anteriores.':' Difiere '+fmt(o,1)+' m de las anteriores: puede ser señal mala bajo árboles; mida en un sitio despejado.';}}
+    $('caMsg').textContent=t||m;$('bCaSave').hidden=!this.res;$('bCaAgain').hidden=!this.res;$('bCaClear').hidden=!(c.length&&!this.ref);}};
+$('bCaDone').onclick=()=>cal.toggle(false);$('bCaSave').onclick=()=>cal.save();$('bCaClear').onclick=()=>cal.clear();
+$('bCaAgain').onclick=()=>{if(cal.ref)cal.tap(cal.ref);};
 
 /* ---------- photos tied to a place; images stay in this phone ---------- */
 const idb={db:null,open(){return new Promise((res,rej)=>{if(this.db)return res(this.db);let r;try{r=indexedDB.open('rv-fotos-'+(DATA.id||'rv'),1);}catch(e){return rej(e);}
@@ -8964,7 +9015,8 @@ const pub={busy:false,msg:'',
   payload(){const r2=P=>P.map(q=>[+(+q[0]).toFixed(2),+(+q[1]).toFixed(2)]);
     const cols={};S.feats.forEach(f=>{if(catPub(f.c))cols[f.c]=catCol(f.c);});
     const pv=!!S.showVal,pm=pv?Math.round(priceNow().p):0;
-    return JSON.stringify({v:2,showSt:!!S.showSt,showVal:pv&&pm>0,lots:S.lots.filter(l=>l.r.length>2).map(l=>Object.assign({n:l.n,r:r2(l.r)},S.showSt?{st:l.st}:{},pv?{a:Math.round(lotArea(l))}:{},(pv&&pm>0&&l.st==='d')?{val:Math.round(lotArea(l))*pm}:{})),axes:S.axes.filter(a=>a.p.length>1).map(a=>({n:a.n,p:r2(a.p)})),
+    const gb=gpsBias();
+    return JSON.stringify({v:2,showSt:!!S.showSt,gb:(gb[0]||gb[1])?[+gb[0].toFixed(2),+gb[1].toFixed(2)]:undefined,showVal:pv&&pm>0,lots:S.lots.filter(l=>l.r.length>2).map(l=>Object.assign({n:l.n,r:r2(l.r)},S.showSt?{st:l.st}:{},pv?{a:Math.round(lotArea(l))}:{},(pv&&pm>0&&l.st==='d')?{val:Math.round(lotArea(l))*pm}:{})),axes:S.axes.filter(a=>a.p.length>1).map(a=>({n:a.n,p:r2(a.p)})),
       feats:S.feats.filter(f=>catPub(f.c)&&f.r.length>=(f.g==='a'?3:f.g==='l'?2:1)).map(f=>({c:f.c,n:f.n,g:f.g,r:r2(f.r)})),cats:cols});},
   hash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return s.length+':'+h;},
   token(){try{return localStorage.getItem(TK)||'';}catch(e){return '';}},
@@ -8981,7 +9033,7 @@ const pub={busy:false,msg:'',
 /* visitors (and the owner's preview) load the published plan */
 if(WEB&&!ADMIN&&DATA.repo){fetch(DATA.repo.file+'?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(o=>{
   if(!o||!Array.isArray(o.lots)||!Array.isArray(o.axes))return;const ok=P=>Array.isArray(P)&&P.every(q=>Array.isArray(q)&&isFinite(q[0])&&isFinite(q[1]));
-  S.showSt=!!o.showSt;S.showVal=!!o.showVal;S.lots=o.lots.filter(l=>ok(l.r)).map(l=>({n:String(l.n).slice(0,24),r:l.r,a:+area(l.r).toFixed(1),la:(S.showVal&&l.a>0)?Math.round(l.a):null,val:(S.showVal&&l.val>0&&(!S.showSt||l.st==='d'))?+l.val:0,st:(S.showSt&&ST[l.st])?l.st:'d'}));
+  S.showSt=!!o.showSt;S.showVal=!!o.showVal;S.gb=(Array.isArray(o.gb)&&o.gb.length===2&&o.gb.every(v=>isFinite(v)&&Math.abs(v)<50))?o.gb.map(Number):[0,0];S.lots=o.lots.filter(l=>ok(l.r)).map(l=>({n:String(l.n).slice(0,24),r:l.r,a:+area(l.r).toFixed(1),la:(S.showVal&&l.a>0)?Math.round(l.a):null,val:(S.showVal&&l.val>0&&(!S.showSt||l.st==='d'))?+l.val:0,st:(S.showSt&&ST[l.st])?l.st:'d'}));
   S.axes=o.axes.filter(a=>ok(a.p)).map(a=>({n:String(a.n).slice(0,24),p:a.p}));
   if(Array.isArray(o.feats)){S.feats=o.feats.filter(f=>ok(f.r)&&f.r.length&&CAT[f.c]&&'alp'.includes(f.g)).map(f=>({c:f.c,n:String(f.n).slice(0,40),g:f.g,r:f.r}));
     S.cats={};Object.keys(o.cats||{}).forEach(k=>{if(CAT[k]&&/^#[0-9a-f]{6}$/i.test(o.cats[k]))S.cats[k]={col:o.cats[k]};});}
@@ -9195,7 +9247,7 @@ function wire(){const P=$('panel');
   const bs=$('bk_show');if(bs)bs.onclick=()=>{$('bk_box').hidden=!$('bk_box').hidden;};
   const bl=$('bk_load');if(bl)bl.onclick=()=>{let o=null;try{o=JSON.parse($('bk_txt').value);}catch(e){}if(!load(o)){$('bk_msg').textContent='Ese texto no es un respaldo válido.';return;}DEM.rebuild(S.zpts);selLot=-1;selAxis=0;selFeat=-1;save();redraw();$('where').textContent='Respaldo restaurado';$('where2').textContent='';};
   const br=$('bReset');if(br)br.onclick=function(){if(this.dataset.arm!=='1'){this.dataset.arm='1';this.textContent='Confirmar: borrar mis cambios';setTimeout(()=>{this.dataset.arm='';this.textContent='Restablecer todo';},4000);return;}
-    const keep={cfg:S.cfg,prices:S.prices,layers:S.layers,op:S.op,cats:S.cats,showSt:S.showSt,showVal:S.showVal,pubAt:S.pubAt,pubHash:S.pubHash,photos:S.photos,zpts:S.zpts};S=Object.assign(fresh(),keep);selLot=-1;selAxis=0;selFeat=-1;save();redraw();$('where').textContent='Plano original restablecido';$('where2').textContent='';};}
+    const keep={cfg:S.cfg,prices:S.prices,layers:S.layers,op:S.op,cats:S.cats,showSt:S.showSt,showVal:S.showVal,gcal:S.gcal,pubAt:S.pubAt,pubHash:S.pubHash,photos:S.photos,zpts:S.zpts};S=Object.assign(fresh(),keep);selLot=-1;selAxis=0;selFeat=-1;save();redraw();$('where').textContent='Plano original restablecido';$('where2').textContent='';};}
 function goCoord(){const raw=$('coordIn').value,m=raw.match(/-?\d+(?:\.\d+)?/g);
   if(!m||m.length<2){$('where').textContent='No pude leer las coordenadas';$('where2').textContent='Escríbalas como latitud, longitud. Ejemplo: 4.980061, -74.457791';return;}
   let lat=parseFloat(m[0]),lon=parseFloat(m[1]);if(Math.abs(lat)>20){const t=lat;lat=lon;lon=t;}
@@ -9209,7 +9261,7 @@ window.addEventListener('resize',()=>map.invalidateSize());
 setTimeout(()=>map.invalidateSize(),50);
 if(WEB&&'serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{try{r.update();}catch(e){}}).catch(()=>{});}
 if(WEB&&ADMIN&&pub.token()&&pub.dirty()&&(!S.pubAt||Date.now()-new Date(S.pubAt).getTime()>864e5))setTimeout(()=>pub.go(true),3000);
-window.__rv={ADMIN,pub,ruler,roadPoly,roadEdges,cota,DEM,dxfText,repCsv,applyZ,openPhoto,idb,gps,zBest,zStats,setBear,curv,CATS,get BEAR(){return BEAR;},map,get S(){return S;},describe,ll2m,m2ll,PROF:()=>PROF,showPos,tr,gps,edit,priceNow,priceNext};
+window.__rv={ADMIN,pub,ruler,roadPoly,roadEdges,cota,DEM,dxfText,repCsv,applyZ,openPhoto,idb,gps,cal,m2ll,ll2m,zBest,zStats,setBear,curv,CATS,get BEAR(){return BEAR;},map,get S(){return S;},describe,ll2m,m2ll,PROF:()=>PROF,showPos,tr,gps,edit,priceNow,priceNext};
 })();
 </script>
 
