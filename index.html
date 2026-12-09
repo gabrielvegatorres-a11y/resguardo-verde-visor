@@ -8629,6 +8629,12 @@ function priceNext(){const t=today();return prices().find(p=>p.from>t)||null;}
 const lotArea=l=>(l.la>0?l.la:Math.round(l.a));
 const lotPrice=l=>(l.pp>0?l.pp:priceNow().p);
 const lotVal=l=>Math.round(lotArea(l)*lotPrice(l));
+/* mean ground height of a lot: terrain model (with field heights) sampled every 2 m inside the outline */
+const zCache=new Map();
+function lotZ(l){if(!ADMIN)return l.z>0?l.z:NaN;const key=JSON.stringify(l.r)+'|'+(S.zpts||[]).length;const c=zCache.get(l);if(c&&c.k===key)return c.z;
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;l.r.forEach(p=>{x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1]);});
+  let s=0,n=0;for(let x=x0+1;x<x1;x+=2)for(let y=y0+1;y<y1;y+=2){if(!inPoly([x,y],l.r))continue;const z=DEM.at(x,y);if(isFinite(z)){s+=z;n++;}}
+  const z=n?s/n:NaN;zCache.set(l,{k:key,z});return z;}
 
 /* ---------- road profile: stations every `step` m ---------- */
 const cls=g=>{const a=Math.abs(g);return !isFinite(a)?3:a<=S.cfg.t1?0:a<=S.cfg.t2?1:2;};
@@ -8751,7 +8757,8 @@ function describe(p,src,acc){
   const fName=f=>CAT[f.c].n+' · '+f.n;
   if(inside>=0){const me=S.lots[inside],o=near.find(n=>n.i!==inside&&n.d<tol+2),dme=near.find(n=>n.i===inside).d;
     if(o&&dme<tol){t='Lindero entre '+me.n+' y '+S.lots[o.i].n;}else{t='Lote '+me.n;t2.push('a '+fmt(dme)+' m del lindero');}
-    if(stShown())t2.push(ST[me.st]||'');if(ADMIN||S.showVal)t2.push(fmt(lotArea(me))+' m²');if(!ADMIN&&S.showVal&&me.val>0&&me.st==='d')t2.push('valor '+money(me.val));if(ft&&ft.g!=='a')t2.push('junto a '+ft.n);}
+    if(stShown())t2.push(ST[me.st]||'');if(ADMIN||S.showVal)t2.push(fmt(lotArea(me))+' m²');if(!ADMIN&&S.showVal&&me.val>0&&me.st==='d')t2.push('valor '+money(me.val));
+    if(me.st==='d'){const zz=lotZ(me);if(isFinite(zz))t2.push('cota promedio '+fmt(zz)+' m s.n.m.');}if(ft&&ft.g!=='a')t2.push('junto a '+ft.n);}
   else if(ft&&ft.g==='p'){t=fName(ft);t2.push('a '+fmt(dist(p,ft.r[0]))+' m');}
   else if(!ADMIN&&ax.d<=Math.max(5,tol)){t='Sobre la vía';if(near[0]&&near[0].d<15)t2.push('frente a '+S.lots[near[0].i].n);}
   else if(ADMIN&&ax.d<=Math.max(5,tol)){const pr=PROF[ax.i],sg=pr.seg.find(s=>ax.s>=s.a.s&&ax.s<=s.b.s);
@@ -9020,7 +9027,7 @@ const pub={busy:false,msg:'',
     const cols={};S.feats.forEach(f=>{if(catPub(f.c))cols[f.c]=catCol(f.c);});
     const pv=!!S.showVal,pm=pv?Math.round(priceNow().p):0;
     const gb=gpsBias();
-    return JSON.stringify({v:2,showSt:!!S.showSt,gb:(gb[0]||gb[1])?[+gb[0].toFixed(2),+gb[1].toFixed(2)]:undefined,showVal:pv&&pm>0,lots:S.lots.filter(l=>l.r.length>2).map(l=>Object.assign({n:l.n,r:r2(l.r)},l.nm?{nm:l.nm}:{},S.showSt?{st:l.st}:{},pv?{a:Math.round(lotArea(l))}:{},(pv&&pm>0&&l.st==='d')?{val:Math.round(lotArea(l))*pm}:{})),axes:S.axes.filter(a=>a.p.length>1).map(a=>({n:a.n,p:r2(a.p)})),
+    return JSON.stringify({v:2,showSt:!!S.showSt,gb:(gb[0]||gb[1])?[+gb[0].toFixed(2),+gb[1].toFixed(2)]:undefined,showVal:pv&&pm>0,lots:S.lots.filter(l=>l.r.length>2).map(l=>Object.assign({n:l.n,r:r2(l.r)},l.nm?{nm:l.nm}:{},S.showSt?{st:l.st}:{},pv?{a:Math.round(lotArea(l))}:{},(pv&&pm>0&&l.st==='d')?{val:Math.round(lotArea(l))*pm}:{},(l.st==='d'&&isFinite(lotZ(l)))?{z:Math.round(lotZ(l))}:{})),axes:S.axes.filter(a=>a.p.length>1).map(a=>({n:a.n,p:r2(a.p)})),
       feats:S.feats.filter(f=>catPub(f.c)&&f.r.length>=(f.g==='a'?3:f.g==='l'?2:1)).map(f=>({c:f.c,n:f.n,g:f.g,r:r2(f.r)})),cats:cols});},
   hash(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return s.length+':'+h;},
   token(){try{return localStorage.getItem(TK)||'';}catch(e){return '';}},
@@ -9037,7 +9044,7 @@ const pub={busy:false,msg:'',
 /* visitors (and the owner's preview) load the published plan */
 if(WEB&&!ADMIN&&DATA.repo){fetch(DATA.repo.file+'?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(o=>{
   if(!o||!Array.isArray(o.lots)||!Array.isArray(o.axes))return;const ok=P=>Array.isArray(P)&&P.every(q=>Array.isArray(q)&&isFinite(q[0])&&isFinite(q[1]));
-  S.showSt=!!o.showSt;S.showVal=!!o.showVal;S.gb=(Array.isArray(o.gb)&&o.gb.length===2&&o.gb.every(v=>isFinite(v)&&Math.abs(v)<50))?o.gb.map(Number):[0,0];S.lots=o.lots.filter(l=>ok(l.r)).map(l=>({n:String(l.n).slice(0,24),nm:typeof l.nm==='string'?l.nm.slice(0,60):'',r:l.r,a:+area(l.r).toFixed(1),la:(S.showVal&&l.a>0)?Math.round(l.a):null,val:(S.showVal&&l.val>0&&(!S.showSt||l.st==='d'))?+l.val:0,st:(S.showSt&&ST[l.st])?l.st:'d'}));
+  S.showSt=!!o.showSt;S.showVal=!!o.showVal;S.gb=(Array.isArray(o.gb)&&o.gb.length===2&&o.gb.every(v=>isFinite(v)&&Math.abs(v)<50))?o.gb.map(Number):[0,0];S.lots=o.lots.filter(l=>ok(l.r)).map(l=>({n:String(l.n).slice(0,24),nm:typeof l.nm==='string'?l.nm.slice(0,60):'',r:l.r,a:+area(l.r).toFixed(1),la:(S.showVal&&l.a>0)?Math.round(l.a):null,val:(S.showVal&&l.val>0&&(!S.showSt||l.st==='d'))?+l.val:0,z:(+l.z>0&&+l.z<9000)?+l.z:0,st:(S.showSt&&ST[l.st])?l.st:'d'}));
   S.axes=o.axes.filter(a=>ok(a.p)).map(a=>({n:String(a.n).slice(0,24),p:a.p}));
   if(Array.isArray(o.feats)){S.feats=o.feats.filter(f=>ok(f.r)&&f.r.length&&CAT[f.c]&&'alp'.includes(f.g)).map(f=>({c:f.c,n:String(f.n).slice(0,40),g:f.g,r:f.r}));
     S.cats={};Object.keys(o.cats||{}).forEach(k=>{if(CAT[k]&&/^#[0-9a-f]{6}$/i.test(o.cats[k]))S.cats[k]={col:o.cats[k]};});}
